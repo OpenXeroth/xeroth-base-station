@@ -131,6 +131,17 @@ if [ ! -f "${BAUD_FILE}" ]; then
 fi
 
 echo "[5/9] Deploy systemd units"
+# The receiver's port by a name that survives the USB link dropping: a station
+# has one USB-serial port, its receiver's UART1.
+cat > /etc/udev/rules.d/99-xeroth-gnss-receiver.rules <<'RULES'
+SUBSYSTEM=="tty", KERNEL=="ttyUSB[0-9]*", SYMLINK+="gnss-receiver", MODE="0666"
+RULES
+udevadm control --reload-rules
+udevadm trigger --subsystem-match=tty --action=add
+udevadm settle
+if [ ! -e /dev/gnss-receiver ]; then
+    echo "WARNING: /dev/gnss-receiver is missing: no USB-serial port (ttyUSB*) is present" >&2
+fi
 install -m 0644 "${PAYLOAD}/systemd/gnss-capture.service" \
     "${DEST_SYSTEMD}/gnss-capture.service"
 install -m 0644 "${PAYLOAD}/systemd/gnss-health.service" \

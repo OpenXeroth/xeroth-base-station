@@ -40,14 +40,14 @@ v4 behaviour:
      will have switched baud if the BAUDRATE write took).
 
 Run by gnss-capture.service (ExecStartPre) before every start of
-capture. Safe to run while str2str is not holding /dev/ttyUSB0.
+capture. Safe to run while str2str is not holding the receiver port.
 """
 import serial
 import struct
 import sys
 import time
 
-PORT = "/dev/ttyUSB0"
+PORT = "/dev/gnss-receiver"     # udev link to the receiver's USB-serial port (install.sh)
 TARGET_BAUD = 115200
 
 # --- u-blox CFG key IDs for ZED-F9P HPG 1.32 (PROTVER 27.31) ---

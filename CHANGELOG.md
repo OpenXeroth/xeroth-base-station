@@ -7,6 +7,23 @@ every release is tagged with its semver in git (`vMAJOR.MINOR.PATCH`).
 The on-station state file `/home/xeroth/base_station/state/version`
 records what is actually deployed at each box.
 
+## [1.2.7] — 2026-12-08
+
+Fixed:
+
+- XER2 recorded nothing from 19:12 UTC on 4 December to 17:35 UTC on
+  8 December. The receiver's USB-serial link dropped while `str2str` held
+  `/dev/ttyUSB0`; the port came back as `/dev/ttyUSB1`, and every start of
+  `gnss-capture.service` (3,556 of them) failed probing `/dev/ttyUSB0`.
+  Capture and `ensure_receiver.py` now open `/dev/gnss-receiver`, a link
+  udev keeps on the station's USB-serial port wherever it enumerates
+  (`/etc/udev/rules.d/99-xeroth-gnss-receiver.rules`, written by
+  `install.sh`).
+
+Verify after applying: `ls -l /dev/gnss-receiver` points at a `ttyUSB`
+port, `systemctl is-active gnss-capture` is `active`, and a slot uploads
+within 12 minutes.
+
 ## [1.2.6] — 2026-11-17
 
 Fixed:

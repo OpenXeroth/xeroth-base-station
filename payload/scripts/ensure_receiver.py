@@ -47,7 +47,8 @@ import struct
 import sys
 import time
 
-PORT = "/dev/gnss-receiver"     # udev link to the receiver's USB-serial port (install.sh)
+# udev link to the receiver's USB-serial port (install.sh)
+PORT = "/dev/gnss-receiver"
 TARGET_BAUD = 115200
 
 # --- u-blox CFG key IDs for ZED-F9P HPG 1.32 (PROTVER 27.31) ---

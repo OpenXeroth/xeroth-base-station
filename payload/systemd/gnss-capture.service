@@ -1,7 +1,6 @@
 [Unit]
 Description=snareSAR GNSS Base Station — continuous UBX capture (zero-gap)
-After=network-online.target dev-ttyUSB0.device
-Wants=dev-ttyUSB0.device
+After=network-online.target
 # Never stop retrying. With a start limit (10 starts in 600 s), a service
 # that fails at boot -- here because Tailscale has no address yet, or the
 # receiver is not yet on USB -- gives up for good after 10 tries and an
@@ -12,13 +11,18 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 User=xeroth
-# ensure_receiver.py probes /dev/ttyUSB0, verifies UBX at 115200, and
+# The receiver is /dev/gnss-receiver, a link udev keeps on its USB-serial
+# port (99-xeroth-gnss-receiver.rules, from install.sh), not /dev/ttyUSB0:
+# when the USB link drops while str2str holds ttyUSB0, the port comes back
+# as ttyUSB1. XER2's did at 19:12 UTC on 4 December 2026, and the station
+# recorded nothing for four days, failing every start on ttyUSB0.
+# ensure_receiver.py probes /dev/gnss-receiver, verifies UBX at 115200, and
 # re-applies CFG-VALSET if the receiver has lost configuration (e.g. after
 # brown-out). A non-zero exit triggers the normal failure path
 # (Restart=on-failure).
 ExecStartPre=/usr/bin/python3 /home/xeroth/base_station/scripts/ensure_receiver.py
 #
-# str2str runs as a resident process holding /dev/ttyUSB0 exclusively,
+# str2str runs as a resident process holding the receiver port exclusively,
 # writing UBX to /home/xeroth/base_station/logs/raw/%Y%m%d%h%M.ubx and
 # swapping files on every 10-minute UTC boundary. RTKLIB's swap interval
 # is in hours; S=0.16667 -> int(0.16667*3600) = 600 s (the int cast in
@@ -37,7 +41,7 @@ ExecStartPre=/usr/bin/python3 /home/xeroth/base_station/scripts/ensure_receiver.
 # single % at ExecStart expansion time, so str2str receives the literal
 # "%Y%m%d%h%M" and does its own RTKLIB-style expansion.
 ExecStart=/usr/local/bin/str2str \
-  -in serial://ttyUSB0:115200:8:n:1:off \
+  -in serial://gnss-receiver:115200:8:n:1:off \
   -out "file:///home/xeroth/base_station/logs/raw/%%Y%%m%%d%%h%%M.ubx::T::S=0.16667" \
   -f 30
 Restart=on-failure

@@ -7,6 +7,40 @@ every release is tagged with its semver in git (`vMAJOR.MINOR.PATCH`).
 The on-station state file `/home/xeroth/base_station/state/version`
 records what is actually deployed at each box.
 
+## [1.2.8] — 2026-12-09
+
+Added:
+
+- Over-the-air updates for stations that upload with a network key
+  (`UPLOAD_KEY=` in `station.conf`). Such a station cannot read the
+  release bucket (XER1, a 32-bit Raspberry Pi 2, cannot run gcloud), so
+  it had no update agent and was updated by hand. `gnss_update_agent.sh`
+  now reads the channel and downloads the release through
+  `${UPLOAD_URL}/v1/releases` with the station's key (passed to curl on
+  stdin), and install.sh installs the agent on every station. Needs
+  xeroth-network 0.4.0 or later on base.xeroth.ai.
+
+Verify after applying on a network-key station: `crontab -l` lists
+`gnss_update_agent.sh`; within 10 minutes `state/last_update_result` is
+`up_to_date` and `/health` shows `update_agent_stale: false`.
+
+## [1.2.7] — 2026-12-08
+
+Fixed:
+
+- XER2 recorded nothing from 19:12 UTC on 4 December to 17:35 UTC on
+  8 December. The receiver's USB-serial link dropped while `str2str` held
+  `/dev/ttyUSB0`; the port came back as `/dev/ttyUSB1`, and every start of
+  `gnss-capture.service` (3,556 of them) failed probing `/dev/ttyUSB0`.
+  Capture and `ensure_receiver.py` now open `/dev/gnss-receiver`, a link
+  udev keeps on the station's USB-serial port wherever it enumerates
+  (`/etc/udev/rules.d/99-xeroth-gnss-receiver.rules`, written by
+  `install.sh`).
+
+Verify after applying: `ls -l /dev/gnss-receiver` points at a `ttyUSB`
+port, `systemctl is-active gnss-capture` is `active`, and a slot uploads
+within 12 minutes.
+
 ## [1.2.6] — 2026-11-17
 
 Fixed:

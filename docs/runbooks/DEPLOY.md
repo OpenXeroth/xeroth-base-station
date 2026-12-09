@@ -11,11 +11,13 @@ On your laptop:
 
 - Tailscale, with admin access to the tailnet the station joins.
 - `ssh` to `xeroth@<station-host>` working.
-- For a station that uploads with a Google service account (Xeroth's
-  own stations that take over-the-air updates): `gcloud` authenticated
+- For a station that uploads with a Google service account: `gcloud` authenticated
   as an owner of the GCP project that owns
   `gs://xeroth-base-stations-data` and `gs://xeroth-base-stations-releases`.
-  A station that uploads with a network key needs neither.
+  A station that uploads with a network key needs neither. Every station
+  takes over-the-air updates: a service-account station from the release
+  bucket, a network-key station through `base.xeroth.ai/v1/releases`
+  with its upload key.
 
 On the station host:
 
@@ -27,9 +29,10 @@ On the station host:
 - `tailscale`, `python3` (3.9+), `python3-serial`, `curl`; `gcloud`
   only for service-account uploads.
 - A `xeroth` Linux user with home at `/home/xeroth`.
-- The u-blox receiver enumerated at `/dev/ttyUSB0`. If your USB-serial
-  cable enumerates elsewhere, fix the `dev-ttyUSB0.device` reference
-  in `payload/systemd/gnss-capture.service` before running install.sh.
+- The u-blox receiver on the station's only USB-serial port
+  (`/dev/ttyUSB*`). install.sh writes a udev rule that keeps the link
+  `/dev/gnss-receiver` on that port, whatever number it enumerates
+  as; capture opens the link.
 
 ## 1. Give the station a way to upload
 

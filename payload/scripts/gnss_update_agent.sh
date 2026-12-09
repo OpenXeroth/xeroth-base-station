@@ -6,6 +6,11 @@
 #   /home/xeroth/base_station/state/channel   (default: stable)
 # and polls the corresponding pointer:
 #   gs://xeroth-base-stations-releases/base_station/channels/${CHANNEL}.version
+# A station with UPLOAD_KEY= in station.conf (one that cannot run gcloud,
+# such as XER1 on a 32-bit Raspberry Pi 2) reads the same pointer and
+# release files through the Xeroth network instead, with that key:
+#   ${UPLOAD_URL}/v1/releases/channels/${CHANNEL}
+#   ${UPLOAD_URL}/v1/releases/v${VERSION}/base_station-v${VERSION}.tar.gz(.sha256)
 # When the pointer names a version different from what is currently
 # installed (/home/xeroth/base_station/state/version), the agent:
 #   1. Downloads the tarball + .sha256 sidecar
@@ -26,16 +31,17 @@
 set -u
 
 RELEASE_BUCKET="gs://xeroth-base-stations-releases"
-STATE_DIR="/home/xeroth/base_station/state"
+BASE_DIR="${GNSS_BASE_DIR:-/home/xeroth/base_station}"
+STATE_DIR="${BASE_DIR}/state"
 CHANNEL_FILE="${STATE_DIR}/channel"
 VERSION_FILE="${STATE_DIR}/version"
 TARGET_FILE="${STATE_DIR}/target_version"
 ATTEMPT_FILE="${STATE_DIR}/last_update_attempt"
 RESULT_FILE="${STATE_DIR}/last_update_result"
 UPDATE_LOG="${STATE_DIR}/updates.log"
-LOCK_FILE="/tmp/gnss-update-agent.lock"
-STAGE_ROOT="/home/xeroth/base_station/staging"
-STATION_CONF="/home/xeroth/base_station/scripts/station.conf"
+LOCK_FILE="${GNSS_LOCK_FILE:-/tmp/gnss-update-agent.lock}"
+STAGE_ROOT="${BASE_DIR}/staging"
+STATION_CONF="${BASE_DIR}/scripts/station.conf"
 # gnss-health.service listens only on the host's Tailscale address
 # (100.64.0.0/10), never on localhost, so that is where to ask. Until
 # 1.2.2 this probed localhost and every install since May reported
@@ -78,6 +84,49 @@ log() {
 
 gcloud_cmd() {
     ${TIMEOUT_EXEC} --kill-after=5 "${GCLOUD_TIMEOUT_S}" "${GCLOUD_EXEC}" "$@"
+}
+
+conf_value() {
+    [ -f "${STATION_CONF}" ] || return 0
+    { grep -E "^[[:space:]]*$1[[:space:]]*=" "${STATION_CONF}" || true; } \
+        | head -n 1 | sed "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//" | tr -d '"'
+}
+UPLOAD_KEY=$(conf_value UPLOAD_KEY)
+UPLOAD_URL=$(conf_value UPLOAD_URL)
+[ -z "${UPLOAD_URL}" ] && UPLOAD_URL="https://base.xeroth.ai"
+
+# GET one path of the Xeroth network's /v1 API with the station's key, into
+# a file. The key goes to curl on stdin so it never appears in ps output.
+network_get() {
+    local path="$1" out="$2"
+    printf 'header = "Authorization: Bearer %s"\n' "${UPLOAD_KEY}" \
+        | ${TIMEOUT_EXEC} --kill-after=5 "${GCLOUD_TIMEOUT_S}" \
+            ${CURL_EXEC} -sS -f -K - -o "${out}" "${UPLOAD_URL}${path}"
+}
+
+# The version a channel points at, on stdout.
+read_pointer() {
+    if [ -n "${UPLOAD_KEY}" ]; then
+        local tmp="${STAGE_ROOT}/.pointer.$$"
+        network_get "/v1/releases/channels/$1" "${tmp}" && cat "${tmp}"
+        rm -f "${tmp}"
+    else
+        gcloud_cmd storage cat "${RELEASE_BUCKET}/base_station/channels/$1.version"
+    fi
+}
+
+# One file of a release, into a local path.
+fetch_release_file() {
+    local version="$1" name="$2" out="$3"
+    if [ -n "${UPLOAD_KEY}" ]; then
+        network_get "/v1/releases/v${version}/${name}" "${out}"
+    else
+        gcloud_cmd storage cp "${RELEASE_BUCKET}/base_station/v${version}/${name}" "${out}"
+    fi
+}
+
+release_source() {
+    if [ -n "${UPLOAD_KEY}" ]; then echo "${UPLOAD_URL}/v1/releases"; else echo "${RELEASE_BUCKET}/base_station"; fi
 }
 
 # Overwrite a state file atomically so /health never reads a partial value.
@@ -130,10 +179,9 @@ if [ -f "${VERSION_FILE}" ]; then
 fi
 
 # --- Fetch channel pointer --------------------------------------------------
-POINTER_URL="${RELEASE_BUCKET}/base_station/channels/${CHANNEL}.version"
-TARGET_VERSION=$(gcloud_cmd storage cat "${POINTER_URL}" 2>/dev/null | tr -d '[:space:]')
+TARGET_VERSION=$(read_pointer "${CHANNEL}" 2>/dev/null | tr -d '[:space:]')
 if [ -z "${TARGET_VERSION}" ]; then
-    log "POLL_FAILED: could not read ${POINTER_URL} (channel=${CHANNEL}, current=${CURRENT_VERSION})"
+    log "POLL_FAILED: could not read channel ${CHANNEL} from $(release_source) (current=${CURRENT_VERSION})"
     finish "poll_failed" 0
 fi
 if ! [[ "${TARGET_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
@@ -155,17 +203,17 @@ log "UPDATE_CHECK: station=${STATION_ID} channel=${CHANNEL} current=${CURRENT_VE
 # --- Download tarball + checksum --------------------------------------------
 WORK_DIR="${STAGE_ROOT}/${TARGET_VERSION}"
 TARBALL="base_station-v${TARGET_VERSION}.tar.gz"
-REMOTE_DIR="${RELEASE_BUCKET}/base_station/v${TARGET_VERSION}"
+REMOTE_DIR="$(release_source)/v${TARGET_VERSION}"
 
 rm -rf "${WORK_DIR}"
 mkdir -p "${WORK_DIR}"
 
-if ! gcloud_cmd storage cp "${REMOTE_DIR}/${TARBALL}" "${WORK_DIR}/${TARBALL}" >/dev/null 2>&1; then
+if ! fetch_release_file "${TARGET_VERSION}" "${TARBALL}" "${WORK_DIR}/${TARBALL}" >/dev/null 2>&1; then
     log "DOWNLOAD_FAILED: ${REMOTE_DIR}/${TARBALL}"
     rm -rf "${WORK_DIR}"
     finish "download_failed" 1
 fi
-if ! gcloud_cmd storage cp "${REMOTE_DIR}/${TARBALL}.sha256" "${WORK_DIR}/${TARBALL}.sha256" >/dev/null 2>&1; then
+if ! fetch_release_file "${TARGET_VERSION}" "${TARBALL}.sha256" "${WORK_DIR}/${TARBALL}.sha256" >/dev/null 2>&1; then
     log "DOWNLOAD_FAILED: ${REMOTE_DIR}/${TARBALL}.sha256"
     rm -rf "${WORK_DIR}"
     finish "download_failed" 1
@@ -207,7 +255,7 @@ fi
 # ALREADY-INSTALLED wrapper (at ${APPLY_UPDATE}), not the one in the tarball
 # — the installed one is the trusted one, and it in turn execs the staging
 # install.sh.
-APPLY_UPDATE="/home/xeroth/base_station/scripts/apply_update.sh"
+APPLY_UPDATE="${BASE_DIR}/scripts/apply_update.sh"
 if [ ! -x "${APPLY_UPDATE}" ]; then
     log "APPLY_UPDATE_MISSING: ${APPLY_UPDATE} not executable — cannot apply update"
     finish "apply_update_missing" 1

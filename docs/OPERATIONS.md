@@ -50,6 +50,7 @@ station's steady state:
 | cron: `gnss_upload_worker.sh`| Every minute. Converts + uploads closed UBX rotations.      |
 | cron: `gnss-watchdog.sh`     | Every minute. Restarts capture if the current raw file mtime goes stale. |
 | cron: `gnss-disk-guard.sh`   | Every 5 minutes. Rotates internal logs, prunes orphan UBX on low disk. |
+| cron: `gnss_update_agent.sh` | Every 10 minutes. Reads the station's release channel and installs a new version when the channel moves: from the release bucket with gcloud, or through `base.xeroth.ai/v1/releases` with the station's `UPLOAD_KEY`. Log: `state/updates.log`. |
 
 The watchdog holds `/etc/sudoers.d/gnss-watchdog` permission to restart
 `gnss-capture.service` — nothing else. It never touches cron.

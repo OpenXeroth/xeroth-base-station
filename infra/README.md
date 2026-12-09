@@ -134,7 +134,11 @@ contents.
 Stations that upload with a network key (`UPLOAD_KEY=` in
 `station.conf`) need no service account at all: the network service
 accepts each file only into the folder of the station the key belongs
-to.
+to. They also take over-the-air updates with that key: the network
+service (xeroth-network 0.4.0 or later) serves the channel pointer and
+release files from `gs://xeroth-base-stations-releases` at
+`/v1/releases/channels/{channel}` and `/v1/releases/v{version}/{name}`,
+and its runtime account has read access to that bucket.
 
 ## GitHub Actions release pipeline
 

@@ -118,7 +118,7 @@ conf_upload_key() {
 }
 UPLOAD_KEY=$(conf_upload_key "${STATION_CONF}")
 if [ -n "${UPLOAD_KEY}" ]; then
-    echo "    uploads: Xeroth network key (no gcloud, no over-the-air updates; update with git pull and re-run install.sh)"
+    echo "    uploads: Xeroth network key; over-the-air updates through the network with the same key"
 else
     echo "    uploads: gcloud service account, with over-the-air updates"
 fi
@@ -201,18 +201,17 @@ sudo -u "${USER_NAME}" sed -i '/gnss-watchdog\.sh/d' "${CRON_TMP}"
 sudo -u "${USER_NAME}" sed -i '/gnss-disk-guard\.sh/d' "${CRON_TMP}"
 sudo -u "${USER_NAME}" sed -i '/gnss_update_agent\.sh/d' "${CRON_TMP}"
 # Append canonical entries (v1.0.0 — continuous-capture, ring-buffer, OTA).
-# Over-the-air updates come from Xeroth's private release bucket, which
-# only a station with a Xeroth service account can read, so a station
-# uploading with a network key gets no update agent.
+# Over-the-air updates for every station: one with a Xeroth service account
+# reads the private release bucket with gcloud; one with a network key
+# (UPLOAD_KEY=, e.g. a 32-bit Pi that cannot run gcloud) reads the same
+# releases through base.xeroth.ai/v1/releases with that key.
 sudo -u "${USER_NAME}" bash -c "cat >> '${CRON_TMP}' <<'EOF'
 # snareSAR GNSS base station — canonical cron (v1.0.0, continuous-capture + OTA)
 * * * * * ${DEST_SCRIPTS}/gnss_upload_worker.sh
 * * * * * ${DEST_SCRIPTS}/gnss-watchdog.sh
 */5 * * * * ${DEST_SCRIPTS}/gnss-disk-guard.sh
+*/10 * * * * ${DEST_SCRIPTS}/gnss_update_agent.sh
 EOF"
-if [ -z "${UPLOAD_KEY}" ]; then
-    sudo -u "${USER_NAME}" bash -c "echo '*/10 * * * * ${DEST_SCRIPTS}/gnss_update_agent.sh' >> '${CRON_TMP}'"
-fi
 sudo -u "${USER_NAME}" crontab "${CRON_TMP}"
 echo "    installed crontab for ${USER_NAME}"
 
